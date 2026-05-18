@@ -1,0 +1,498 @@
+using System.Collections.Generic;
+using System.Text;
+
+namespace EconGuru.Model
+{
+    public class Test
+    {
+        public int ID { get; set; }
+        public string Title { get; set; }
+        public string Status { get; set; }
+        public string Date { get; set; }
+        public string SecretWord { get; set; }
+        public List<Assignment> Assignments { get; set; } = new List<Assignment>();
+
+        public Test(int iD, string title, string date, string status, string secretWord, List<Assignment> assignments)
+        {
+            ID = iD;
+            Title = title;
+            Date = date;
+            Status = status;
+            SecretWord = secretWord;
+            Assignments = assignments;
+        }
+
+        public string GetAssignmentsAsText()
+        {
+            if (Assignments.Count == 0)
+            {
+                return string.Empty;
+            }
+            else
+            {
+                StringBuilder result = new StringBuilder();
+
+                foreach (var assignment in Assignments)
+                {
+                    result.Append($"`{assignment.ID}");
+                }
+
+                return result.ToString().Substring(1);
+            }
+        }
+    }
+}
+
+using EconGuru.Controls;
+using EconGuru.Model;
+using EconGuru.Pages;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace EconGuru
+{
+    public partial class MainWindow : Window
+    {
+        public bool IsAdmin = InteractionWithFiles.IsAdmin();
+        public int SelectedRadioButton = -1;
+
+        public List<Test> Tests;
+        public List<Subject> Subjects;
+
+        private int _selectedButton = 0;
+        public TestPassagePage TestPage;
+        public ViewSubjectPage SubjectPage = new ViewSubjectPage();
+        public bool IsEsistPreviewPage = false;
+
+        private int selectedTest, selectedSubject;
+        private EditTestPage _editTestPage = null;
+
+        public MainWindow()
+        {
+            InitializeComponent();
+
+            App.ActiveMainWindow = this;
+            if (InteractionWithDB.IsExistsDB)
+            {
+                InteractionWithDB.GetAssignments();
+                Tests = InteractionWithDB.GetTests();
+                Subjects = InteractionWithDB.GetSubjects();
+                SortSubjectsByTitle();
+                SortTestsByTitle();
+            }
+            else
+            {
+                MessageBox.Show("Ошибка: Файл данных не найден!");
+                Close();
+            }
+
+            if (!IsAdmin)
+            {
+                AddButton.Visibility = Visibility.Collapsed;
+            }
+        }
+
+        private void SortSubjectsByTitle() => Subjects.Sort((subject1, subject2) => string.Compare(subject1.Title, subject2.Title));
+        private void SortTestsByTitle() => Tests.Sort((test1, test2) => string.Compare(test1.Title, test2.Title));
+
+        public void MenuItemSelected(int buttonMenuId, string text)
+        {
+            _selectedButton = buttonMenuId;
+            Scroll.ScrollToVerticalOffset(0);
+            TitleBlock.Text = text;
+            MainContainer.Visibility = Searchbox.Visibility = Visibility.Visible;
+            ClearTextBox();
+
+            switch (buttonMenuId)
+            {
+                case 0:
+                    AddListOfSubjectsToContainer(string.Empty);
+                    break;
+
+                case 1:
+                    AddListOfTestsToContainer(string.Empty);
+                    break;
+
+                default:
+                    break;
+            }
+        }
+
+        private void DragFormLeftButton(object sender, MouseButtonEventArgs e)
+        {
+            try
+            {
+                DragMove();
+            }
+            catch (Exception ex)
+            {
+                InteractionWithFiles.WriteError(ex.Message);
+            }
+        }
+
+        private void AddListOfTestsToContainer(string source)
+        {
+            MainContainer.Children.Clear();
+
+            foreach (Test test in Tests)
+            {
+                if (test.Title.IndexOf(source, StringComparison.CurrentCultureIgnoreCase) >= 0)
+                {
+                    TestListItem item = new TestListItem(test);
+                    item.TransparentButton.Click += SelectTest;
+                    MainContainer.Children.Add(item);
+                }
+            }
+        }
+
+        private void AddListOfSubjectsToContainer(string source)
+        {
+            MainContainer.Children.Clear();
+
+            foreach (Subject subject in Subjects)
+            {
+                if (subject.Title.IndexOf(source, StringComparison.CurrentCultureIgnoreCase) >= 0)
+                {
+                    SubjectListItem item = new SubjectListItem(subject);
+                    item.TransparentButton.Click += SelectSubject;
+                    MainContainer.Children.Add(item);
+                }
+            }
+        }
+
+        private void PowerOff_Click(object sender, RoutedEventArgs e) => Application.Current.MainWindow.Close();
+
+        private void SelectTest(object sender, RoutedEventArgs e)
+        {
+            selectedTest = int.Parse(((sender as Button).Content as TextBlock).Text);
+            TestPage = new TestPassagePage(Tests.Where(t => t.ID == selectedTest).FirstOrDefault());
+            OpenSecondPage(TestPage);
+        }
+
+        private void SelectSubject(object sender, RoutedEventArgs e)
+        {
+            selectedSubject = int.Parse((sender as Button).Content.ToString());
+            SubjectPage.ShowNewSubject(Subjects.FirstOrDefault(t => t.ID == selectedSubject));
+            OpenSecondPage(SubjectPage);
+        }
+
+        public void OpenSecondPage(Page page)
+        {
+            SecondPageContent.Content = page;
+            SecondPage.Visibility = Visibility.Visible;
+            FirstPage.Visibility = Visibility.Collapsed;
+        }
+
+        private void OpenFirstPage()
+        {
+            SecondPage.Visibility = Visibility.Collapsed;
+            FirstPage.Visibility = Visibility.Visible;
+        }
+
+        public void AddSubjectToList(Subject subject)
+        {
+            Subjects.Add(subject);
+            SortSubjectsByTitle();
+            AddListOfSubjectsToContainer(string.Empty);
+            OpenFirstPage();
+        }
+
+        public void RemoveSubjectFromList(Subject subject)
+        {
+            Subjects.Remove(subject);
+            AddListOfTestsToContainer(string.Empty);
+        }
+
+        public void AddTestToList(Test test)
+        {
+            Tests.Add(test);
+            SortTestsByTitle();
+            AddListOfTestsToContainer(string.Empty);
+            OpenFirstPage();
+        }
+
+        public void RemoveTestFromList(Test test)
+        {
+            Tests.Remove(test);
+            AddListOfTestsToContainer(string.Empty);
+        }
+
+        private void BackButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (IsEsistPreviewPage)
+            {
+                TestPage.OpenPreviewPage();
+            }
+            else
+            {
+                OpenFirstPage();
+            }
+        }
+
+        private void TextBox_GotFocus(object sender, RoutedEventArgs e)
+        {
+            TextForSearch.Text = string.Empty;
+            TextForSearch.Foreground = new SolidColorBrush(Colors.Black);
+            (search_icon.Visibility, clear_icon.Visibility) = (Visibility.Collapsed, Visibility.Visible);
+        }
+
+        private void TextForSearch_LostFocus(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrEmpty(TextForSearch.Text)) ClearTextBox();
+        }
+
+        private void TextForSearch_TextChanged(object sender, TextChangedEventArgs e)
+        {
+            if (_selectedButton == 0) AddListOfSubjectsToContainer(TextForSearch.Text);
+            else if (_selectedButton == 1) AddListOfTestsToContainer(TextForSearch.Text);
+        }
+
+        private void ReloadSearchBox()
+        {
+            TextForSearch.Text = $"Введите название {(_selectedButton == 0 ? "материал" : "тест")}а...";
+            TitleSearchBox.Text = $"Поиск {(_selectedButton == 0 ? "материал" : "тест")}а";
+            TextForSearch.Foreground = new SolidColorBrush(Color.FromRgb(194, 195, 195));
+        }
+
+        private void SearchButton_Click(object sender, RoutedEventArgs e) => ClearTextBox();
+
+        public void ClearTextBox()
+        {
+            ReloadSearchBox();
+            if (_selectedButton == 0) AddListOfSubjectsToContainer(string.Empty);
+            else if (_selectedButton == 1) AddListOfTestsToContainer(string.Empty);
+            search_icon.Visibility = Visibility.Visible;
+            clear_icon.Visibility = Visibility.Collapsed;
+        }
+
+        private void AddButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_selectedButton == 0)
+            {
+                OpenSecondPage(new EditSubjectPage());
+            }
+            else
+            {
+                OpenSecondPage(new EditTestPage());
+            }
+        }
+
+        public static void ReloadVisibility(params Grid[] controls)
+        {
+            for (int i = 0; i < controls.Length; i++)
+                controls[i].Visibility = (Visibility)Math.Abs((int)controls[i].Visibility - 2);
+        }
+
+        public void SelectNewRadioButton(int id)
+        {
+            SelectedRadioButton = id;
+            Console.WriteLine(id.ToString());
+        }
+
+        public void ShowCreateAssignmetBlock(EditTestPage testPage, Assignment assignment = null)
+        {
+            _editTestPage = testPage;
+            CreateAssignmentBlock.Visibility = Visibility.Visible;
+            CreateAssignmentFrame.Content = new EditAssignmentPage(assignment);
+        }
+
+        public void CloseAssignmetBlock()
+        {
+            CreateAssignmentBlock.Visibility = Visibility.Collapsed;
+            CreateAssignmentFrame.Content = null;
+        }
+
+        public void ReloadAssignment(Assignment assignment)
+        {
+            CloseAssignmetBlock();
+            _editTestPage.CompleteEditAssignment(assignment);
+        }
+
+        public void ReloadTypePassageDescription()
+        {
+            TestPage.SetTestDescription(SelectedRadioButton);
+        }
+
+        private void CloseButton_Click(object sender, RoutedEventArgs e)
+        {
+            MessageBoxBlock.Visibility = Visibility.Collapsed;
+        }
+
+        public void ShowMessageBox(string message)
+        {
+            MessageTextBlock.Text = message;
+            MessageBoxBlock.Visibility = Visibility.Visible;
+        }
+    }
+}
+using EconGuru.Model;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Windows;
+using System.Windows.Controls;
+using static EconGuru.Model.Assignment;
+
+namespace EconGuru.Pages
+{
+    /// <summary>
+    /// Логика взаимодействия для EditTestPage.xaml
+    /// </summary>
+    public partial class EditTestPage : Page
+    {
+        private Test _test;
+        public List<DataGridItem> DataGridItems = new List<DataGridItem>();
+        private int _idSelectedAssignment = -1;
+        public EditTestPage(Test test = null)
+        {
+            InitializeComponent();
+
+            _test = test;
+
+            if (test != null)
+            {
+                TitlePage.Text = "Изменение теста";
+                SecondCompletedButton.Text = FirstCompletedButton.Text = "Изменить";
+                TitleTest.Text = test.Title;
+                SecretWord.Text = test.SecretWord;
+                for (int i = 0; i < test.Assignments.Count; i++)
+                {
+                    Assignment assignment = test.Assignments[i];
+                    DataGridItem dataGridItem = new DataGridItem(assignment.ID, i + 1, assignment.Text, assignment.Type, GetDescriptionAssignment(assignment), assignment);
+                    DataGridItems.Add(dataGridItem);
+                    ListAssignments.Items.Add(dataGridItem);
+                }
+            }
+        }
+
+        private string GetDescriptionAssignment(Assignment assignment)
+        {
+            string description;
+            switch (assignment.Type)
+            {
+                case TypeQuestion.OneAnswerTest:
+                    description = $"Не правильные ответы:\n{assignment.GetUncorrectAnswersAsText()}\nПравильный ответ: {assignment.CorrectAnswers[0]}";
+                    break;
+                case TypeQuestion.MultipleAnswerTest:
+                    description = $"Не правильные ответы:\n{assignment.GetUncorrectAnswersAsText()}\nПравильные ответы:\n{assignment.GetCorrectAnswersAsText()}";
+                    break;
+                case TypeQuestion.FreeTest:
+                default:
+                    description = $"Правильный ответ: {assignment.CorrectAnswers[0]}";
+                    break;
+            }
+
+            return description;
+        }
+
+        private void CreateTest_Click(object sender, RoutedEventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(TitleTest.Text))
+            {
+                App.ActiveMainWindow.ShowMessageBox("Введите название теста.");
+                return;
+            }
+
+            if (string.IsNullOrWhiteSpace(SecretWord.Text))
+            {
+                App.ActiveMainWindow.ShowMessageBox("Введите секретное слово.");
+                return;
+            }
+
+            if (_test != null)
+            {
+                App.ActiveMainWindow.RemoveTestFromList(_test);
+                _test.Title = TitleTest.Text;
+                _test.Date = DateTime.Now.ToString("D");
+                _test.SecretWord = SecretWord.Text;
+                _test.Assignments = DataGridItems.Select(t => t.Assignment).ToList();
+                InteractionWithDB.UpdateTestToDatabase(_test);
+            }
+            else
+            {
+                _test = new Test(InteractionWithDB.NextTestID + 1, TitleTest.Text, DateTime.Now.ToString("D"), "Не пройдено", SecretWord.Text, DataGridItems.Select(t => t.Assignment).ToList());
+                InteractionWithDB.InsertTestToDatabase(_test);
+            }
+
+            App.ActiveMainWindow.AddTestToList(_test);
+        }
+
+        public struct DataGridItem
+        {
+            public int ID { get; set; }
+            public int Number { get; set; }
+            public string Question { get; set; }
+            public TypeQuestion TypeQuestion { get; set; }
+            public string Description { get; set; }
+            public Assignment Assignment { get; set; }
+
+            public DataGridItem(int id, int number, string question, TypeQuestion typeQuestion, string description, Assignment assignment)
+            {
+                ID = id;
+                Number = number;
+                Question = question;
+                TypeQuestion = typeQuestion;
+                Description = description;
+                Assignment = assignment;
+            }
+        }
+
+        private void AddAssignment_Click(object sender, RoutedEventArgs e)
+        {
+            App.ActiveMainWindow.ShowCreateAssignmetBlock(this);
+            _idSelectedAssignment = -1;
+        }
+
+        private void DeleteAssignment_Click(object sender, RoutedEventArgs e)
+        {
+            if (ListAssignments.SelectedItem != null)
+            {
+                DataGridItem item = (DataGridItem)ListAssignments.SelectedItem;
+                InteractionWithDB.DeleteAssignmentFromDatabase(item.Assignment);
+                DeleteItem(item);
+            }
+        }
+
+        private void ReloadAssignment_Click(object sender, RoutedEventArgs e)
+        {
+            if (ListAssignments.SelectedItem != null)
+            {
+                DataGridItem item = (DataGridItem)ListAssignments.SelectedItem;
+                App.ActiveMainWindow.ShowCreateAssignmetBlock(this, item.Assignment);
+                _idSelectedAssignment = item.ID;
+            }
+        }
+
+        public void CompleteEditAssignment(Assignment assignment)
+        {
+            if (_idSelectedAssignment != -1)
+            {
+                DataGridItem item = DataGridItems.Where(t => t.ID == _idSelectedAssignment).FirstOrDefault();
+                InteractionWithDB.UpdateAssignmentToDatabase(item.Assignment);
+                DeleteItem(item);
+                item = new DataGridItem(assignment.ID, DataGridItems.Count + 1, assignment.Text, assignment.Type, GetDescriptionAssignment(assignment), assignment);
+                DataGridItems.Add(item);
+                ListAssignments.Items.Add(item);
+            }
+            else
+            {
+                DataGridItem dataGridItem = new DataGridItem(assignment.ID, DataGridItems.Count + 1, assignment.Text, assignment.Type, GetDescriptionAssignment(assignment), assignment);
+                DataGridItems.Add(dataGridItem);
+                ListAssignments.Items.Add(dataGridItem);
+                InteractionWithDB.InsertAssignmentToDatabase(assignment);
+            }
+        }
+
+        private void DeleteItem(DataGridItem item)
+        {
+            DataGridItems.Remove(item);
+            ListAssignments.Items.Remove(item);
+        }
+    }
+}
+
